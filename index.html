@@ -416,32 +416,30 @@
 
     async function loadGalleryArtworks() {
       try {
-        const repoRes = await fetch(`https://api.github.com/repos/${GALLERY_USER}/${GALLERY_REPO}`);
-        if (!repoRes.ok) throw new Error('저장소 접근 불가');
-        const repoInfo = await repoRes.json();
-        const branch = repoInfo.default_branch || 'main';
-
-        const treeRes = await fetch(`https://api.github.com/repos/${GALLERY_USER}/${GALLERY_REPO}/git/trees/${branch}?recursive=1`);
-        if (!treeRes.ok) throw new Error('파일 목록 조회 실패');
-        const treeData = await treeRes.json();
-
-        const allImages = (treeData.tree || [])
-          .filter(item => item.type === 'blob' && /\.(jpg|jpeg|png|webp)$/i.test(item.path))
-          .map(item => item.path);
-
-        const artworkImages = allImages.filter(p => /^artworks\//i.test(p));
-        const imagePaths = artworkImages.length > 0 ? artworkImages : allImages;
-
-        if (imagePaths.length === 0) throw new Error('이미지 없음');
+        // 📶 JJ 갤러리 썸네일(같은 사이트·휴대폰에 저장돼 있어요)을 먼저 써요 → 빠르고 인터넷 없이도 돼요
+        let urls = [];
+        try {
+          const r = await fetch('/gallery2026/thumbs/index.json');
+          if (r.ok) urls = ((await r.json()).works || []).filter(w => w.id !== '01').map(w => `/gallery2026/thumbs/${w.id}.webp`);
+        } catch (e) {}
+        if (!urls.length) {
+          const repoRes = await fetch(`https://api.github.com/repos/${GALLERY_USER}/${GALLERY_REPO}`);
+          if (!repoRes.ok) throw new Error('저장소 접근 불가');
+          const branch = (await repoRes.json()).default_branch || 'main';
+          const treeRes = await fetch(`https://api.github.com/repos/${GALLERY_USER}/${GALLERY_REPO}/git/trees/${branch}?recursive=1`);
+          if (!treeRes.ok) throw new Error('파일 목록 조회 실패');
+          const allImages = ((await treeRes.json()).tree || []).filter(item => item.type === 'blob' && /\.(jpg|jpeg|png|webp)$/i.test(item.path)).map(item => item.path);
+          const art = allImages.filter(p => /^artworks\//i.test(p));
+          urls = (art.length ? art : allImages).map(path => `https://raw.githubusercontent.com/${GALLERY_USER}/${GALLERY_REPO}/${branch}/` + path.split('/').map(encodeURIComponent).join('/'));
+        }
+        if (urls.length === 0) throw new Error('이미지 없음');
 
         const loader = new THREE.TextureLoader();
         loader.setCrossOrigin('anonymous');
 
-        const selected = imagePaths.sort(() => Math.random() - 0.5).slice(0, 15);
+        const selected = urls.sort(() => Math.random() - 0.5).slice(0, 15);
         
-        selected.forEach(path => {
-          const url = `https://raw.githubusercontent.com/${GALLERY_USER}/${GALLERY_REPO}/${branch}/` + 
-                      path.split('/').map(encodeURIComponent).join('/');
+        selected.forEach(url => {
           loader.load(url, (tex) => {
             const mat = new THREE.MeshStandardMaterial({
               map: tex,
@@ -1562,5 +1560,6 @@
 
     init();
   </script>
+<script>/* 📶 인터넷 없이도 열리게: 이 게임을 휴대폰에 저장해 둬요 */ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
 </body>
 </html>
